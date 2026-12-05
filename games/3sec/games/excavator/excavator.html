@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#283d53">
+  <title>excavator｜ショベルカーでボールあつめ</title>
+  <style>
+    :root{--ink:#26394d;--dash:#344b61;--panel:#263b50;--safe:env(safe-area-inset-bottom,0px)}
+    *{box-sizing:border-box}html,body{height:100%;width:100%;margin:0;overflow:hidden}
+    body{font-family:ui-rounded,"Hiragino Maru Gothic ProN","Yu Gothic",system-ui,sans-serif;background:#d9eff8;color:var(--ink);user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+    button{font:inherit;color:inherit}.game{height:100vh;height:100dvh;min-height:390px;width:min(100vw,760px);margin:auto;display:grid;grid-template-rows:auto minmax(150px,1fr) auto;overflow:hidden;background:#d9eff8}
+    .top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;min-height:48px;background:#eaf8ff}
+    h1{font-size:clamp(16px,4.5vw,21px);margin:0}.score{font-weight:900;background:white;border:2px solid #f3c950;border-radius:99px;padding:5px 11px;white-space:nowrap}.top button{border:0;border-radius:12px;background:white;min-width:40px;min-height:38px;font-size:18px;box-shadow:0 3px #c6d9e2}
+    .top .menu{display:inline-flex;flex:none;align-items:center;justify-content:center;min-height:38px;padding:0 7px;border-radius:12px;background:white;color:inherit;font-size:12px;font-weight:900;text-decoration:none;box-shadow:0 3px #c6d9e2}
+    @media(max-width:420px){.top{gap:5px;padding-inline:8px}.top .score{padding-inline:6px;font-size:13px}}
+    .view{position:relative;min-height:0;margin:3px 9px 8px;border:0;border-radius:23px;overflow:hidden;background:#a8e3ff;box-shadow:0 5px 12px #54708055}
+    canvas{width:100%;height:100%;display:block}.view-label{position:absolute;top:8px;left:50%;transform:translateX(-50%);padding:4px 11px;border-radius:99px;background:#ffffffc9;font-size:11px;font-weight:900;pointer-events:none;white-space:nowrap}
+    .dashboard{background:linear-gradient(#405970,#263b50);color:#fff;padding:7px 12px calc(7px + var(--safe));border-top:4px solid #91a5b0;box-shadow:0 -5px 12px #172b3c33;touch-action:none}
+    .dash-title{height:18px;text-align:center;font-size:11px;letter-spacing:.12em;color:#d7e6ee;font-weight:800}
+    .levers{height:132px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;max-width:560px;margin:0 auto}
+    .lever{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-width:0;border:0;padding:0;background:transparent;touch-action:none;outline:none}
+    .lever-name{order:2;font-size:12px;font-weight:900;line-height:1.1;margin-top:2px;color:#fff}
+    .well{position:relative;order:1;width:min(100%,94px);height:102px;border-radius:25px;background:linear-gradient(90deg,#1c2e40,#526b7e 50%,#203448);border:3px solid #71899a;box-shadow:inset 0 3px 8px #102030aa;touch-action:none}
+    .well.horizontal{width:min(100%,130px);height:58px;margin-top:auto;margin-bottom:22px}
+    .well:before{content:"";position:absolute;inset:8px;border-radius:18px;border:1px dashed #9eb4c0aa;pointer-events:none}
+    .handle{position:absolute;left:50%;top:50%;width:36px;height:36px;border-radius:50%;transform:translate(-50%,-50%);border:3px solid #fff8;box-shadow:0 3px 5px #10203088, inset 0 -4px 0 #0002;touch-action:none;pointer-events:none}
+    .horizontal .handle{width:39px;height:39px}.red .handle{background:radial-gradient(circle at 32% 25%,#ffb3ae,#ee403f 58%,#bd2226)}.yellow .handle{background:radial-gradient(circle at 32% 25%,#fff2a1,#ffc62e 58%,#d98b12)}.blue .handle{background:radial-gradient(circle at 32% 25%,#a5e8ff,#2799dc 58%,#1761a1)}
+    .legend{display:flex;justify-content:space-between;max-width:560px;margin:2px auto 0;font-size:9px;color:#d3e0e7;padding:0 2px}
+    .legend span{width:33%;text-align:center}.legend .arrows{font-size:12px}
+    .lever:focus-visible .well{outline:3px solid #fff}
+    @media(max-height:500px){.game{grid-template-rows:auto minmax(110px,1fr) auto}.top{min-height:38px;padding:3px 9px}.view{margin-bottom:4px}.dashboard{padding-top:3px}.levers{height:98px}.well{height:72px}.well.horizontal{height:48px;margin-bottom:20px}.dash-title{height:14px;font-size:9px}.legend{font-size:8px}}
+  </style>
+</head>
+<body>
+<main class="game">
+  <header class="top"><h1>ボールを バケツにいれよう！</h1><div class="score">はいった <span id="score">0</span>こ</div><button id="sound" type="button" aria-label="音をオフ">🔊</button><button id="reset" type="button" aria-label="はじめから">↻</button><a class="menu" href="../../index.html#casual" aria-label="MENU（ゲーム一覧に戻る）">MENU</a></header>
+  <section class="view" aria-label="運転席から見たゲーム画面"><canvas id="scene"></canvas><div class="view-label">うんてんせきから まえをみているよ</div></section>
+  <section class="dashboard" aria-label="3本のタッチレバー">
+    <div class="dash-title">レバーを ゆびで うごかそう</div>
+    <div class="levers">
+      <div class="lever red" data-lever="red" role="slider" tabindex="0" aria-label="赤レバー、アームを上げ下げ" aria-valuemin="0" aria-valuemax="100" aria-valuenow="25">
+        <div class="well"><div class="handle"></div></div><div class="lever-name">🔴 あげる・さげる</div>
+      </div>
+      <div class="lever yellow" data-lever="yellow" role="slider" tabindex="0" aria-label="黄色レバー、アームを左右に動かす" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40">
+        <div class="well horizontal"><div class="handle"></div></div><div class="lever-name">🟡 左・右</div>
+      </div>
+      <div class="lever blue" data-lever="blue" role="slider" tabindex="0" aria-label="青レバー、バケットを開く・閉じる" aria-valuemin="0" aria-valuemax="100" aria-valuenow="15">
+        <div class="well"><div class="handle"></div></div><div class="lever-name">🔵 ひらく・とじる</div>
+      </div>
+    </div>
+    <div class="legend"><span class="arrows">↑ アームをあげる<br>↓ アームをさげる</span><span class="arrows">← 左へ　右へ →</span><span class="arrows">↑ とじる<br>↓ ひらく</span></div>
+  </section>
+</main>
+<script>
+(()=>{
+  const canvas=document.querySelector('#scene'),ctx=canvas.getContext('2d'),scoreEl=document.querySelector('#score');
+  const backdrop=new Image();backdrop.src='./excavator-background.webp';backdrop.onload=()=>draw();
+  const armArt=new Image();armArt.src='./excavator-arm.webp';armArt.onload=()=>draw();
+  const msg={}; let w=0,h=0,dpr=1,audio=null;
+  const colors=['#f24c53','#ffd13d','#258fe0','#52c77b','#bb72e8'];
+  const s={red:.25,yellow:.42,blue:.12,total:0,load:0,balls:[],effects:[],sound:true};
+  const say=(t)=>{let old=document.querySelector('.view-label');old.textContent=t;clearTimeout(msg.timer);msg.timer=setTimeout(()=>old.textContent='うんてんせきから まえをみているよ',1800)};
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const tip=()=>({x:w*(.12+s.yellow*.76),y:h*(.16+(1-s.red)*.58)});
+  const ground=()=>h*.78;
+  function imageMap(){if(!backdrop.naturalWidth)return null;const scale=Math.max(w/backdrop.naturalWidth,h/backdrop.naturalHeight),dw=backdrop.naturalWidth*scale,dh=backdrop.naturalHeight*scale;return{scale,ox:(w-dw)/2,oy:(h-dh)/2}}
+  const target=()=>{const m=imageMap();return m?{x:m.ox+backdrop.naturalWidth*.84*m.scale,y:m.oy+backdrop.naturalHeight*.57*m.scale}:{x:w*.82,y:h*.70}};
+  function fit(){const r=canvas.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);w=r.width;h=r.height;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);seedBalls();draw();}
+  function seedBalls(){s.balls=[];for(let i=0;i<18;i++){const col=i%6,row=Math.floor(i/6);s.balls.push({x:w*(.14+col*.074+Math.random()*.025),y:ground()-row*17-7,r:9+Math.random()*3,c:colors[i%colors.length],on:true})}}
+  function tone(f=560){if(!s.sound)return;try{audio ||= new(window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=f;o.type='sine';g.gain.setValueAtTime(.001,audio.currentTime);g.gain.exponentialRampToValueAtTime(.09,audio.currentTime+.02);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.16);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.18)}catch(_){}}
+  function updateLever(which,v){const old=s[which];s[which]=clamp(v,0,1);const well=document.querySelector(`[data-lever="${which}"] .well`),handle=well.querySelector('.handle');
+    if(which==='yellow')handle.style.left=`${9+s.yellow*82}%`;else handle.style.top=`${91-s[which]*82}%`;
+    const el=document.querySelector(`[data-lever="${which}"]`);el.setAttribute('aria-valuenow',Math.round(s[which]*100));
+    if(which==='blue'&&old<.68&&s.blue>=.68)scoop();
+    if(which==='blue'&&old>.32&&s.blue<=.32)dump();
+    draw();
+  }
+  function scoop(){const p=tip();if(p.y<ground()-45){say('アームを もっとさげてね');tone(300);return}if(s.load>=4){say('バケットいっぱい！バケツへ はこぼう');return}
+    const found=s.balls.filter(b=>b.on&&Math.hypot(b.x-p.x,b.y-p.y)<52).slice(0,4-s.load);
+    if(!found.length){say('ボールのところへ アームをうごかそう');tone(300);return}
+    found.forEach(b=>{b.on=false;s.load++;s.effects.push({x:p.x,y:p.y,c:b.c,t:0})});say(`${s.load}こ すくったよ！バケツへ はこぼう`);tone(620);draw();
+  }
+  function dump(){if(!s.load){say('ボールを すくってから バケツへ！');return}const p=tip(),t=target();
+    if(Math.hypot((p.x-t.x)*.72,p.y-t.y)>h*.21){say('バケツの上に アームをうごかしてね');tone(320);return}
+    const n=s.load;s.load=0;s.total+=n;scoreEl.textContent=s.total;for(let i=0;i<n;i++)s.effects.push({x:t.x-15+i*10,y:t.y,c:colors[(s.total+i)%colors.length],t:0});say(`${n}こ はいった！やったね！`);tone(820);setTimeout(()=>tone(1040),110);
+    if(s.balls.every(b=>!b.on))setTimeout(()=>{seedBalls();say('ボールが またでてきたよ！')},900);draw();
+  }
+  function ball(x,y,r,c){ctx.beginPath();ctx.ellipse(x,y+r*.8,r,r*.28,0,0,7);ctx.fillStyle='#493c2a24';ctx.fill();const g=ctx.createRadialGradient(x-r*.3,y-r*.35,1,x,y,r);g.addColorStop(0,'#fff');g.addColorStop(.25,c);g.addColorStop(1,c);ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=g;ctx.fill()}
+  function drawLink(source,sx,sy,sw,sh,pinA,pinB,from,to){
+    const ax=pinB.x-pinA.x,ay=pinB.y-pinA.y,bx=to.x-from.x,by=to.y-from.y;
+    const scale=Math.hypot(bx,by)/Math.hypot(ax,ay),angle=Math.atan2(by,bx)-Math.atan2(ay,ax);
+    ctx.save();ctx.translate(from.x,from.y);ctx.rotate(angle);ctx.imageSmoothingQuality='high';
+    ctx.drawImage(source,sx,sy,sw,sh,-pinA.x*scale,-pinA.y*scale,sw*scale,sh*scale);ctx.restore();
+  }
+  function draw(){if(!w||!h)return;const gy=ground();
+    const map=imageMap();
+    if(map)ctx.drawImage(backdrop,map.ox,map.oy,backdrop.naturalWidth*map.scale,backdrop.naturalHeight*map.scale);
+    else{ctx.fillStyle='#a8e3ff';ctx.fillRect(0,0,w,h);ctx.fillStyle='#f2d18d';ctx.fillRect(0,ground(),w,h-ground())}
+    // Photorealistic boom, stick and bucket move around their pin joints.
+    const p=tip(),root={x:w*.51,y:h*.87},joint={x:root.x+(p.x-root.x)*.54,y:root.y+(p.y-root.y)*.53};
+    if(armArt.complete&&armArt.naturalWidth){
+      drawLink(armArt,0,0,820,724,{x:180,y:660},{x:740,y:66},root,joint);
+      drawLink(armArt,920,0,440,724,{x:124,y:680},{x:316,y:62},joint,p);
+      const bs=clamp(.115+(1-s.red)*.045,.115,.16);
+      ctx.save();ctx.translate(p.x,p.y);ctx.rotate((s.blue-.5)*.62);ctx.imageSmoothingQuality='high';
+      ctx.drawImage(armArt,1430,0,742,724,-360*bs,-30*bs,742*bs,724*bs);ctx.restore();
+    }
+    for(let i=0;i<s.load;i++)ball(p.x+(i-1)*14,p.y+42,7,colors[i%colors.length]);
+    // Small translucent status stays above the photo; the picture itself supplies the cockpit and scenery.
+    ctx.fillStyle='rgba(255,255,255,.82)';ctx.beginPath();ctx.roundRect(8,8,82,24,10);ctx.fill();
+    ctx.fillStyle='#34485a';ctx.font='bold 11px system-ui';ctx.textAlign='left';ctx.fillText(`バケット ${s.load}/4`,15,24);
+    // small on-screen sparkle/drop feedback
+    s.effects=s.effects.filter(e=>e.t<.55);for(const e of s.effects){e.t+=.025;ctx.globalAlpha=1-e.t/.55;ball(e.x,e.y+e.t*30,7,e.c);ctx.globalAlpha=1}
+  }
+  function posFromEvent(el,e){const r=el.getBoundingClientRect(),well=el.querySelector('.well'),wr=well.getBoundingClientRect();if(el.dataset.lever==='yellow')return clamp((e.clientX-wr.left-10)/(wr.width-20),0,1);return clamp(1-(e.clientY-wr.top-10)/(wr.height-20),0,1)}
+  document.querySelectorAll('.lever').forEach(el=>{let pid=null;const key=el.dataset.lever;const move=e=>{if(pid!==null&&e.pointerId!==pid)return;e.preventDefault();updateLever(key,posFromEvent(el,e))};el.addEventListener('pointerdown',e=>{pid=e.pointerId;el.setPointerCapture(pid);move(e)});el.addEventListener('pointermove',move);const end=e=>{if(pid===e.pointerId)pid=null};el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);el.addEventListener('lostpointercapture',()=>pid=null);el.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();const dir=(e.key==='ArrowUp'||e.key==='ArrowRight') ? 0.06 : -0.06;updateLever(key,s[key]+dir)}})});
+  document.querySelector('#sound').addEventListener('click',e=>{s.sound=!s.sound;e.currentTarget.textContent=s.sound?'🔊':'🔇';e.currentTarget.setAttribute('aria-label',s.sound?'音をオフ':'音をオン');if(s.sound)tone()});
+  document.querySelector('#reset').addEventListener('click',()=>{s.total=0;s.load=0;scoreEl.textContent='0';updateLever('red',.25);updateLever('yellow',.42);updateLever('blue',.12);seedBalls();say('レバーをタッチして アームをうごかそう');draw()});
+  new ResizeObserver(fit).observe(canvas);fit();
+})();
+</script>
+</body>
+</html>
