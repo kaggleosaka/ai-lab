@@ -1,0 +1,356 @@
+<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Pickle Quest 10 | サンセットラリー</title>
+<style>
+*{box-sizing:border-box}body{background:#081927;color:#f4f8fa;font:16px system-ui;margin:2vh auto;width:min(1040px,96%)}header,nav,footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}strong{font:italic 900 24px Arial;color:#dfff64}b{font-size:21px}canvas{display:block;width:100%;max-height:55vh;object-fit:contain;margin:12px auto;border-radius:16px;touch-action:manipulation}button,select{background:#203c50;color:white;padding:12px;border:none;border-radius:10px;font:bold 16px system-ui;cursor:pointer}#go{background:#deff62;color:#112935;min-width:135px}input{accent-color:#dfff62;vertical-align:middle}video{width:148px;transform:scaleX(-1);border-radius:8px}meter{width:58px}article{flex:1;min-width:250px;color:#c1d1dd;line-height:1.7}#msg{color:#dfff62}footer{margin-top:10px}small{color:#9cb7cb}
+</style>
+<header><a href="../../index.html#casual" style="background:#203c50;color:#dfff64;padding:12px 15px;border-radius:10px;text-decoration:none;font-weight:bold">← MENUに戻る</a><strong>PICKLE QUEST / 10</strong><b id=score></b><span id=rally></span></header>
+<canvas id=board width=1000 height=510></canvas>
+<nav style="margin-bottom:10px"><button id="register" style="background:#156864">パドル登録</button><label><input type="checkbox" checked id="hybrid">追跡＋1.5秒記憶</label><span id="trackingInfo">未登録 ｜ 動きで判定</span><button id="erase">登録解除</button></nav>
+<dialog id="box" style="width:min(94vw,820px);background:#102739;color:white;border:1px solid #517989;border-radius:16px">
+<b id="hint">いつもの位置で構えてください</b>
+<canvas id="picture" width="768" height="432" style="width:100%;max-height:none;touch-action:none;cursor:crosshair"></canvas>
+<button id="snap">4秒後に静止</button> <button id="closeBox">閉じる</button>
+<p>面を正面に向け、静止したら面の左端から右端までドラッグ。水色の枠が面に合えば「登録を確定」。</p><button id="accept" disabled>登録を確定</button></dialog>
+<nav><button id=cam>カメラを使う</button><button id=go>スタート</button><select id=speed aria-label=球速><option value=2300>ゆっくり</option><option value=1600>ふつう</option><option value=1150>速い</option></select><label><input type=checkbox id=power>強弱判定（試験）</label><label><input type=checkbox checked id=sound>効果音</label><label>感度<input type=range min=1 max=10 value=6 id=sens></label></nav>
+<section style="background:#142e40;padding:9px 14px;margin-top:8px;border-radius:12px;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+<button id="cal" style="background:#31716f">左右を自動補正</button><button id="reset">初期値</button>
+<label><input id="wide" type="checkbox" checked>判定ゆったり</label>
+<span id="status">未補正</span><label><input id="flip" type="checkbox">左右を入れ替える</label><label><input type=checkbox checked id="follow">振り抜き補正</label><button id="test">左右診断</button><button id="exportLog" style="background:#deff62;color:#102934" disabled>AI解析用ログを保存</button><small id="logCount">数値のみ記録。ページを閉じる前に保存してください。</small></section>
+<div id="panel" hidden style="text-align:center"><h2 id="cue"></h2><canvas id="view" width="768" height="432" style="width:min(100%,690px);max-height:42vh"></canvas><b id="summary"></b><p>黄色い線に体の中心を合わせます。赤は動いた場所。緑の線は判定エリアの境界です。合図ごとに1回振り、戻す合図で構えてください。</p></div>
+<div id="trace" style="padding:9px;background:#10334a;color:#e2ff95;border-radius:8px;margin-top:6px" aria-live="polite">判定記録　直近のスイングをここに表示します</div><footer><article><div id=msg>カメラなしでも左右の矢印キーか画面タップで遊べます。</div>
+左上の黄色い中心線に体を合わせ、輪が黄緑になったら、その側で軽くひと振り。5点先取で勝利！<br>強弱判定オンで、小さい動きはディンク、大きい動きはドライブ。高い球をぴったり捉えるとスマッシュ。<br><small>周囲とPCから十分離れ、強振は控えてください。映像は端末内で処理し、録画・送信しません。</small></article><div hidden id=preview><video id=v muted autoplay playsinline></video><br>左<meter id=ml></meter> <meter id=mr></meter>右</div></footer>
+<script>
+
+const $=s=>document.getElementById(s), c=$('board'),g=c.getContext('2d'),v=$('v'),a=document.createElement('canvas');a.width=96;a.height=54;const h=a.getContext('2d',{willReadFrequently:true})
+let stream,prev,last=0,locked=false,stamp=-1
+let state='idle',me=0,cpu=0,count=0,best=0,side=1,begin=0,d=0,high=false,notice='',audio,paused='',freeze=0,bounced=false,bot=500,from=500,target=500,reach=0,shot='',contact,early=false
+function hud(){$('score').textContent='あなた  '+me+'　–　'+cpu+'  CPU';$('rally').textContent='連続返球 '+count+'　最高 '+best}
+hud()
+function pop(f){if(!audio||!$('sound').checked)return;let o=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime;o.frequency.value=f;o.frequency.exponentialRampToValueAtTime(f*.25,t+.075);gain.gain.value=.18;gain.gain.exponentialRampToValueAtTime(.001,t+.09);o.connect(gain).connect(audio.destination);o.start();o.stop(t+.1)}
+function phase(s,time){state=s;begin=performance.now();d=time;bounced=false}
+function serve(){count=0;bot=500;hud();phase('ready',2100)}
+function feed(){paddle.clear();gameTrace=null;pending=onset=startEdge=null;side=me+cpu+count===0?1:Math.random()<.5?-1:1;high=count%3===2;early=false;phase('in',+$('speed').value);pop(660)}
+function point(win,why){win?me++:cpu++;notice=why;hud();pop(win?1250:190);phase(Math.max(me,cpu)>=5?'end':'point',1450);if(state==='end')$('go').textContent='再戦'}
+function pause(){if(gameTrace&&state==="in")gameTrace.interrupted=true;pending=null;paused=state;freeze=performance.now();state='pause';$('go').textContent='再開'}
+$('go').onclick=()=>{if(calib)return;try{audio??=new AudioContext();audio.resume()}catch{}if(state==='pause'){paddle.clear();begin+=performance.now()-freeze;state=paused}else if(['idle','end'].includes(state)){me=cpu=best=0;serve()}else return pause();$('go').textContent='一時停止'}
+document.onvisibilitychange=()=>{if(document.hidden&&testing)closeTest();if(document.hidden&&calib){cancelCal();$('msg').textContent='補正を中断しました'}if(document.hidden&&!['idle','pause','end'].includes(state))pause()}
+function incoming(t){let u=Math.min(1,t),b=.72;return [bot+(500+side*254-bot)*u,148+300*u,u<b?72*(1-u/b)+305*(u/b)*(1-u/b):(high?157:56)*(t-b)/.28*(2-(t-b)/.28)]}
+function swing(s,p=3,t=(performance.now()-begin)/d){if(state!=='in')return;pending=null;if(t<lower()){early=true;return}if(t>upper())return;if(s!==side)return point(false,s===1?'右と判定 ／ 左の球':'左と判定 ／ 右の球');contact=incoming(Math.max(.82,Math.min(1.18,t)));count++;best=Math.max(count,best);hud();let perfect=Math.abs(t-1)<.085
+shot=high&&perfect?'スマッシュ':$('power').checked&&p<2.4?'ディンク':'ドライブ'
+from=bot;target=500-side*(perfect?162:100);reach=shot==='スマッシュ'?74:shot==='ディンク'?160:155;phase('out',shot==='スマッシュ'?580:shot==='ディンク'?1320:940);pop(950)}
+onkeydown=e=>{if(!e.repeat&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();swing(e.key==='ArrowLeft'?-1:1,e.shiftKey?1:3)}}
+c.onpointerdown=e=>swing(e.offsetX<c.clientWidth/2?-1:1)
+function stop(){paddle.erase();closeTest();pending=null;cancelCal();stream?.getTracks().forEach(t=>t.stop());stream=prev=null;v.srcObject=null;$('preview').hidden=true;$('cam').textContent='カメラを使う';$('msg').textContent='カメラ停止中。矢印キーでも遊べます。'}
+$('cam').onclick=async()=>{if(stream)return stop();$('cam').disabled=true;try{stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:360},audio:false});v.srcObject=stream;await v.play();$('preview').hidden=false;$('cam').textContent='カメラ停止';$('msg').textContent='中央に立ち、左右で片手ずつ振って検出を確認。反応が弱ければ感度を上げてください。'}catch{stop();$('msg').textContent='カメラを開始できません。Edge / Chromeでファイルを開き、カメラの許可を確認してください。'}finally{$('cam').disabled=false}}
+onpagehide=stop
+let limits=[76,76],calib=null,quiet=0,trained=false
+const lower=()=>$('wide').checked?.77:.82,upper=()=>$('wide').checked?1.26:1.18
+function updateStatus(){$('status').textContent=(trained?'補正済み':'標準')+'　左 '+limits[0]+' / 右 '+limits[1]+'　感度 '+$('sens').value}
+function cancelCal(){calib=null;$('cal').textContent='左右を自動補正';$('go').disabled=false;updateStatus()}
+$('sens').oninput=updateStatus
+$('reset').onclick=()=>{limits=[76,76];trained=false;$('sens').value=6;cancelCal();$('msg').textContent='感度を初期値に戻しました'}
+$('cal').onclick=async()=>{
+if(calib){cancelCal();$('msg').textContent='補正を中止しました';return}
+if(!['idle','pause','end'].includes(state))pause()
+if(!stream)await $('cam').onclick()
+if(!stream)return
+calib={at:performance.now(),base:[[],[]],peaks:[[0,0,0],[0,0,0]],cue:'準備',slot:-1}
+$('cal').textContent='補正を中止';$('go').disabled=true;$('power').checked=false
+$('msg').textContent='中央に立ち、合図ごとに普段の強さで1回ずつ振ってください。'
+}
+function sample(now,vals){
+let a=calib,ms=now-a.at,slot=Math.floor((ms-3000)/1800),idx=slot<3?0:1,part=(ms-3000)%1800
+if(ms<3000){a.cue='静止してください　'+Math.ceil((3000-ms)/1000);if(ms>700)vals.forEach((v,i)=>a.base[i].push(v));return}
+if(slot<6){a.cue=(idx?'右 →':'← 左')+'　'+(slot%3+1)+' / 3　'+(part<1250?'振る':'戻す');if(part<1250)a.peaks[idx][slot%3]=Math.max(a.peaks[idx][slot%3],vals[idx]);return}
+let bad=[],res=a.base.map((arr,i)=>{
+arr.sort((x,y)=>x-y);let bg=arr[Math.floor(arr.length*.9)]||0,hit=a.peaks[i].sort((x,y)=>x-y)[1]
+if(arr.length<5||hit<Math.max(14,bg*1.6+6)){bad.push(i?'右':'左');return limits[i]}
+return Math.round(Math.max(9,bg+(hit-bg)*.32))})
+if(!bad.length){limits=res;trained=true;$('sens').value=6}
+cancelCal();$('msg').textContent=bad.length?bad.join('・')+'の動きを区別できません。明るい場所で体の横で振り、再補正してください。前の設定を維持しました。':'補正完了！ 左右を試してからスタート。反応が鈍ければ感度を右へ。'
+}
+updateStatus()
+
+let testing=false,started=0,trial=-1,results=[],pending=null,peak=[0,0],lastResult=''
+function closeTest(){
+testing=false;pending=null;locked=false;last=0
+$('panel').hidden=true;c.hidden=false;c.style.display='block';$('test').textContent='左右診断'
+for(let k of ['cal','go','flip'])$(k).disabled=false
+}
+$('flip').onchange=()=>{v.style.transform=$('flip').checked?'none':'scaleX(-1)';pending=null;locked=false;$('reset').click();$('msg').textContent='左右設定を変更しました。再度、左右を自動補正してください。'}
+$('test').onclick=async()=>{
+if(testing)return closeTest()
+if(calib)cancelCal()
+if(!['idle','pause','end'].includes(state))pause()
+if(!stream)await $('cam').onclick()
+if(!stream)return
+run++;diagTrace=null;testing=true;started=performance.now()+2500;trial=-1;results=[];pending=null;peak=[0,0];lastResult=''
+$('panel').hidden=false;c.style.display='none';$('test').textContent='診断を閉じる'
+for(let k of ['cal','go','flip'])$(k).disabled=true
+$('summary').textContent='右10回 → 左10回';$('cue').textContent='中央で構えてください'
+}
+function report(){
+let row=(a,b,dir)=>{let z=results.slice(a,b);return (dir===1?'右':'左')+' '+z.filter(x=>x===dir).length+'/'+z.length+'　逆 '+z.filter(x=>x===-dir).length+'　未検出 '+z.filter(x=>!x).length}
+$('summary').textContent=row(0,10,1)+'　｜　'+row(10,20,-1)
+}
+function diagnose(now,L,R,mask){
+let g=$('view').getContext('2d'),rev=!$('flip').checked
+g.save();if(rev){g.translate(768,0);g.scale(-1,1)}g.drawImage(v,0,0,768,432);g.fillStyle='#ff2929b0'
+for(let k of mask)g.fillRect(k%96*8,Math.floor(k/96)*8,8,8)
+g.restore();guide(g,0,0,768,432);paddle.draw(g,0,0,768,432);g.fillStyle='#aaff77';for(let x of [344,424])g.fillRect(x,0,2,432)
+g.fillStyle='#071929cc';g.fillRect(0,382,768,50);g.font='bold 24px system-ui';g.fillStyle='white';g.fillText('左 '+L,12,415);g.fillText('右 '+R,643,415)
+g.fillStyle='#cfff53';g.fillRect(335-Math.min(195,L),401,Math.min(195,L),10);g.fillRect(435,401,Math.min(195,R),10)
+let ms=now-started;if(ms<0)return
+let slot=Math.min(20,Math.floor(ms/2100)),phase=ms%2100
+if(slot!==trial){trial=slot;paddle.clear();pending=onset=startEdge=null;lastResult='';peak=[0,0]}
+if(slot===20){$('cue').textContent='診断終了　「AI解析用ログを保存」を押してください';return}
+
+if(phase>=1350){
+if(results.length===slot){if(tracking){tracking.result=0;eventLog('timeout')}results.push(0);lastResult='未検出';report()}
+$('cue').textContent=lastResult+'　•　構えに戻す';return}
+$('cue').textContent=(slot<10?'右 →':'← 左')+'　'+(slot%10+1)+' / 10　'+(lastResult||'振る')
+}
+function guide(ctx,x,y,w,h){
+ctx.save();ctx.fillStyle='#ffda453b';ctx.fillRect(x+w*43/96,y,w*10/96,h)
+ctx.fillStyle='#ffde59';ctx.fillRect(x+w/2-1.5,y,3,h)
+ctx.fillStyle='#91ffce';for(let f of [43,53])ctx.fillRect(x+w*f/96-1,y,2,h)
+ctx.fillStyle='#06162ada';ctx.fillRect(x,y,w,24);ctx.textAlign='center';ctx.font='bold 15px system-ui'
+ctx.fillStyle='white';ctx.fillText('左',x+w*.2,y+18);ctx.fillText('右',x+w*.8,y+18);ctx.fillStyle='#ffde59';ctx.fillText('中央',x+w*.5,y+18);ctx.restore()
+}
+function inset(){
+if(!stream||v.readyState<2||testing)return
+g.save();g.translate(10,8);g.fillStyle='#fff';g.fillRect(-2,-2,248,141)
+g.save();if(!$('flip').checked){g.translate(244,0);g.scale(-1,1)}
+g.drawImage(v,0,0,244,137);g.restore();guide(g,0,0,244,137);paddle.draw(g,0,0,244,137);g.restore()
+}
+let startEdge=null,historyList=[]
+function recordHit(first,total,dir,reason){
+let name=x=>x===1?'右':x===-1?'左':'不明'
+let text='動き始め '+name(first)+' ／ 動きの合計 '+name(total)+' → 判定 '+name(dir)+'（'+reason+'）'
+historyList.unshift(text);historyList.length=Math.min(historyList.length,3)
+$('trace').textContent=text
+$('trace').title=historyList.join(' | ')
+}
+let onset=null
+
+const traces=[]
+let diagTrace=null,gameTrace=null,tracking=null,run=0
+function settings(){
+return {paddleWidth:paddle.width(),hybrid:!!$('hybrid').checked,sensitivity:+$('sens').value,limits:[...limits],flipped:!!$('flip').checked,follow:!!$('follow').checked,wide:!!$('wide').checked,power:!!$('power').checked,video:[v.videoWidth,v.videoHeight]}
+}
+function countLog(){
+$('exportLog').disabled=!traces.length
+$('logCount').textContent='診断 '+traces.filter(x=>x.kind==='test').length+' 件 ／ 対戦 '+traces.filter(x=>x.kind==='game').length+' 件（端末内のみ・直近200件）'
+}
+function newTrace(kind,base,expected,slot){
+let x={kind,run,slot,expected,settings:settings(),frames:[],events:[],result:null,base}
+traces.push(x);if(traces.length>200)traces.shift();countLog();return x
+}
+function capture(now,values){
+tracking=null
+if(testing){
+let k=Math.floor((now-started)/2100)
+if(k<0||k>=20)return
+if(!diagTrace||diagTrace.slot!==k+1)diagTrace=newTrace('test',started+2100*k,k<10?1:-1,k+1)
+tracking=diagTrace
+}else if(state==='in'){
+if(!gameTrace){gameTrace=newTrace('game',begin,side,null);gameTrace.flightMs=d;gameTrace.window=[lower(),upper()];gameTrace.high=high}
+tracking=gameTrace;tracking.base=begin
+}else if(gameTrace&&gameTrace.result&&now-begin<400&&['out','point','end'].includes(state))tracking=gameTrace
+if(tracking)tracking.frames.push([Math.round(now-tracking.base),...values])
+}
+function eventLog(type,details={}){
+if(tracking)tracking.events.push({ms:tracking.frames.at(-1)?.[0],type,...details})
+}
+function payload(){
+return JSON.stringify({schema:'PickleQuest-10-hybrid',algorithm:'hybrid-2',memoryMs:1500,direction:'-1 left, +1 right, 0 none. expected is test prompt or game target, not verified swing. null result is incomplete.',timeline:'ms from prompt or ball launch. Test swing 0-1350ms, reset 1350-2100ms. Counts are changing pixels (96x54, abs green delta >26), after flip. Outer zones included in totals. Threshold = limit * 0.8^(sensitivity-6).',columns:['ms','left','center','right','outerLeft','outerRight','thresholdLeft','thresholdRight','paddleX256','paddleY144','paddleScore','trackingMode'],traces:traces.map(({base,...x})=>x)})
+}
+$('exportLog').onclick=()=>{
+let url=URL.createObjectURL(new Blob([payload()],{type:'application/json'})),a=document.createElement('a')
+a.href=url;a.download='PickleQuest10-motion-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)
+}
+function stablePaddle(samples,time){
+let group=[],sign=0
+for(let i=samples.length-1;i>=0;i--){
+let f=samples[i]
+if(f.at>time)continue
+if(time-f.at>1500)break
+let dir=f.x>140?1:f.x<116?-1:0
+if(!dir){group=[];sign=0;continue}
+if(sign!==dir||group[0].at-f.at>180)group=[]
+sign=dir;group.push(f)
+if(group.length>=2&&group[0].at-f.at>=14&&group.some(p=>p.solid)){
+return {dir,age:Math.round(time-group[0].at),x:group[0].x}
+}}
+return {dir:0,age:null,x:null}
+}
+const paddle=(()=>{
+const W=256,H=144,a=document.createElement('canvas');a.width=W;a.height=H
+const picture=$('picture'),ctx=picture.getContext('2d'),box=$('box')
+let model=null,last=null,point=null,samples=[],draft=null,drag=null,frozen=false,deadline=0
+const h=a.getContext('2d',{willReadFrequently:true}),bins=new Uint16Array(W*H),sum=new Float32Array((W+1)*(H+1))
+function encode(data){
+for(let i=0;i<bins.length;i++){let r=data[4*i],b=data[4*i+2],m=data[4*i+1];bins[i]=Math.floor((r+2*m+b)/64)*256+Math.floor((r-m+256)/32)*16+Math.floor((b-m+256)/32)}
+}
+function learn(x,y,d){
+let fg=new Float32Array(4096),bg=new Float32Array(4096),n=0,m=0
+for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+let r=Math.hypot(i-x,(j-y)*.88)/d,k=bins[j*W+i]
+if(r<.39){fg[k]++;n++}else if(r>.66&&r<1.12){bg[k]++;m++}}
+let table=new Float32Array(4096)
+for(let k=0;k<4096;k++){let p=0,q=0
+for(let z=-1;z<=1;z++)for(let u=-1;u<=1;u++)for(let w=-1;w<=1;w++){
+if((k>>8)+z<0||(k>>8)+z>15||((k>>4)&15)+u<0||((k>>4)&15)+u>15||(k&15)+w<0||(k&15)+w>15)continue
+let b=k+256*z+16*u+w,t=(z?.5:1)*(u?.4:1)*(w?.4:1);p+=fg[b]*t/n;q+=bg[b]*t/Math.max(m,1)}
+table[k]=p/(p+q*1.35+.008)}
+return {table,d}
+}
+function avg(x,y,r){
+let l=Math.max(0,x-r),t=Math.max(0,y-r),b=Math.min(H,y+r),e=Math.min(W,x+r),s=W+1
+return (sum[b*s+e]-sum[t*s+e]-sum[b*s+l]+sum[t*s+l])/((e-l)*(b-t))}
+function locate(model,prior,cut){
+for(let y=0;y<H;y++){let n=0;for(let x=0;x<W;x++){n+=model.table[bins[y*W+x]];sum[(y+1)*(W+1)+x+1]=sum[y*(W+1)+x+1]+n}}
+let win=null,rank=-1
+for(let scale of [.78,1,1.23]){
+let d=Math.round(model.d*scale),r=Math.max(2,Math.round(d*.32)),outer=Math.round(.79*d),step=Math.max(1,Math.floor(d/9))
+for(let y=r;y<=H-r;y+=step)for(let x=r;x<=W-r;x+=step){
+let core=avg(x,y,r);if(core<.16)continue
+let score=core-.83*avg(x,y,outer)
+if(score<cut)continue
+let val=score+(prior?.14*Math.exp(-Math.hypot(x-prior.x,y-prior.y)/(d*1.6)):0)-.08*Math.abs(scale-1)
+if(val>rank){rank=val;win={x,y,d,score}}}}
+return win}
+let solid=-Infinity,serial=0,modeLabel=''
+function selectCandidate(candidate,now,cut){
+if(!candidate){modeLabel='lost';return null}
+if(candidate.score>=cut){solid=now;modeLabel='strong';return candidate}
+if(last&&now-solid<=220&&Math.hypot(candidate.x-last.x,candidate.y-last.y)<=model.d*.88&&candidate.score>=cut-.14){modeLabel='bridge';return candidate}
+modeLabel='rejected';return null
+}
+
+function clear(){samples=[];point=last=null;solid=-Infinity;modeLabel='off'}
+function erase(){model=null;clear();$('trackingInfo').textContent='未登録 ｜ 動きで判定'}
+function drawBox(g,x,y,w,height,b){
+if(!b)return
+g.save();g.strokeStyle=modeLabel==='bridge'?'#ffce5d':'#57fff4';g.lineWidth=3
+g.strokeRect(x+(b.x-b.d/2)*w/W,y+(b.y-b.d*.57)*height/H,b.d*w/W,b.d*1.14*height/H);g.restore()}
+function render(){
+ctx.drawImage(a,0,0,768,432);drawBox(ctx,0,0,768,432,draft)
+if(drag){ctx.strokeStyle='#e6ff65';ctx.lineWidth=4;ctx.strokeRect(drag.x*3,drag.y*3-15,(drag.end-drag.x)*3,30)}}
+function update(now){
+if(!box.open&&(!model||!$('hybrid').checked))return
+if(box.open&&frozen)return
+let flip=$('flip').checked
+h.setTransform(flip?1:-1,0,0,1,flip?0:W,0);h.drawImage(v,0,0,W,H);encode(h.getImageData(0,0,W,H).data)
+if(box.open){
+render()
+if(deadline){$('hint').textContent='構えてください　'+Math.ceil((deadline-now)/1000)
+if(now>=deadline){deadline=0;frozen=true;$('hint').textContent='面の中央を横切るように幅をドラッグ';$('snap').textContent='撮り直す'}}
+return}
+point=selectCandidate(locate(model,last,.41),now,.55)
+if(point){last=point;samples.push({at:now,x:point.x,solid:modeLabel==='strong'})}else if(now-solid>220)last=null
+samples=samples.filter(f=>now-f.at<=1500)
+$('trackingInfo').textContent=point?'追跡中 ｜ '+(point.x>140?'右':point.x<116?'左':'中央'):'追跡中断 ｜ 位置を最大1.5秒保持'
+}
+function sideAt(time){
+return stablePaddle(samples,time)}
+$('hybrid').onchange=()=>{clear();$('trackingInfo').textContent=model?'動きで判定':'未登録 ｜ 動きで判定'}
+$('erase').onclick=erase
+$('flip').addEventListener?.('change',erase)
+$('register').onclick=async()=>{
+if(testing)closeTest()
+if(calib)cancelCal()
+if(!['idle','pause','end'].includes(state))pause()
+if(!stream)await $('cam').onclick()
+if(!stream)return
+box.showModal();$('snap').onclick()}
+$('snap').onclick=()=>{frozen=false;draft=drag=null;deadline=performance.now()+4000;$('accept').disabled=true;$('snap').textContent='4秒をやり直す';$('hint').textContent='プレイ位置へ移動してください'}
+function xy(e){let r=picture.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+picture.onpointerdown=e=>{if(!frozen)return;let b=xy(e);drag={...b,end:b.x};picture.setPointerCapture(e.pointerId);draft=null;$('accept').disabled=true}
+picture.onpointermove=e=>{if(drag){drag.end=xy(e).x;render()}}
+picture.onpointercancel=()=>drag=null
+picture.onpointerup=e=>{if(!drag)return;let b=xy(e),x=(b.x+drag.x)/2,y=(b.y+drag.y)/2,d=Math.abs(b.x-drag.x);drag=null
+if(d<7||d>100||x<d/2||x>W-d/2||y<d/2||y>H-d/2){$('hint').textContent='面が画面内に収まる位置で、幅を指定し直してください';render();return}
+draft={x,y,d};render();$('accept').disabled=false;$('hint').textContent='登録幅 '+Math.round(d/W*100)+'%　枠を確認してください'}
+$('accept').onclick=()=>{if(!draft)return;clear();model=learn(draft.x,draft.y,draft.d);last=draft;$('hybrid').checked=true;box.close();$('msg').textContent='水色の枠がパドルを追うか確認してスタート。黄色は補助追跡です。'}
+$('closeBox').onclick=()=>box.close()
+return {update,sideAt,clear,erase,draw:(g,x,y,w,h)=>drawBox(g,x,y,w,h,point),data:()=>[point?.x??null,point?.y??null,point?+point.score.toFixed(3):null,modeLabel],width:()=>model?.d??null}
+})()
+let frameNo=0,processed=-1
+if(v.requestVideoFrameCallback){function tick(){frameNo++;v.requestVideoFrameCallback(tick)}v.requestVideoFrameCallback(tick)}
+function detect(now){
+if(v.requestVideoFrameCallback){if(processed===frameNo)return;processed=frameNo}
+
+if(!stream||v.readyState<2||(!v.requestVideoFrameCallback&&stamp===v.currentTime))return
+stamp=v.currentTime;paddle.update(now);h.drawImage(v,0,0,96,54);let data=h.getImageData(0,0,96,54).data,L=0,R=0,C=0,outerL=0,outerR=0,mask=[]
+if(prev)for(let i=0;i<data.length;i+=4){let x=i/4%96;if(Math.abs(data[i+1]-prev[i+1])>26){if(x>66)outerL++;if(x<29)outerR++;if(x>52)L++;if(x<43)R++;if(x>=43&&x<=52)C++;if(testing)mask.push(i/4)}}
+prev=data;if($('flip').checked){[L,R]=[R,L];[outerL,outerR]=[outerR,outerL]}
+let factor=Math.pow(.80,+$('sens').value-6),l=L/(limits[0]*factor),r=R/(limits[1]*factor)
+$('ml').value=l;$('mr').value=r
+if(calib){pending=null;sample(now,[L,R]);return}
+capture(now,[L,C,R,outerL,outerR,Math.round(limits[0]*factor*100)/100,Math.round(limits[1]*factor*100)/100,...paddle.data()]);if(testing){diagnose(now,L,R,mask);if(trial<0||trial>=20||results.length>trial){pending=null;return}}
+let t=(now-begin)/d
+if(!testing&&state!=='in'){onset=null;return}
+if(!testing&&t<lower()-160/d){onset=null;return}
+if(startEdge&&now-startEdge.at>325)startEdge=null
+let edge=outerR>=Math.max(12,limits[1]*factor*.35)&&outerR>outerL*2&&r>=.55?1:outerL>=Math.max(12,limits[0]*factor*.35)&&outerL>outerR*2&&l>=.55?-1:0
+if(edge&&!startEdge)startEdge={at:now,dir:edge,n:1,central:false,peak:edge===1?r:l}
+else if(startEdge){
+if(edge===startEdge.dir){startEdge.n++;startEdge.peak=Math.max(startEdge.peak,edge===1?r:l)}
+if(C>=8&&now>startEdge.at)startEdge.central=true
+}
+if(onset&&now-onset.at>340)onset=null
+let lead=l>=1&&L>R*1.5?-1:r>=1&&R>L*1.5?1:0
+if(!onset&&lead)onset={dir:lead,at:now,strong:(lead<0?l:r)>=1.7,n:1,cross:false}
+else if(onset){
+if(lead===onset.dir)onset.n++
+if(C>=10&&now-onset.at>=12)onset.cross=true
+}
+if(!testing&&!pending&&t<lower())return
+if(!pending&&((l>=1&&L>R*1.16)||(r>=1&&R>L*1.16)))pending={memory:paddle.sideAt(now),at:now,t,L:0,R:0,l:0,r:0}
+if(!pending)return
+let q=pending
+q.L+=L;q.R+=R;q.l=Math.max(l,q.l);q.r=Math.max(r,q.r)
+if(now-q.at<115&&(testing||t<upper()-.024))return
+pending=null
+let dir=q.L>q.R*1.16&&q.l>=1?-1:q.R>q.L*1.16&&q.r>=1?1:0
+let total=dir,corrected=false,reason='合計',first=startEdge?.dir||onset?.dir||0
+if($('follow').checked&&startEdge){
+let e=startEdge
+let movedAcross=e.central||((e.dir===1?q.l:q.r)>=1&&now-e.at>=35)
+if(movedAcross&&(e.n>=2||e.peak>=1.65)&&dir!==e.dir){
+dir=e.dir;corrected=true;reason='外側の振り始め'
+}
+}
+q.paddle=q.memory.dir;let motionDir=dir
+if(q.paddle){dir=q.paddle;reason='パドル '+q.memory.age+'ms前';corrected=false}
+eventLog(dir?'decision':'held',{motionDir,paddleAgeMs:q.memory.age,paddleX:q.memory.x,paddleDir:q.paddle,first,total,dir,reason,windowStart:Math.round(q.at-tracking.base),sumL:q.L,sumR:q.R,edge:startEdge?{...startEdge,at:Math.round(startEdge.at-tracking.base)}:null});if(dir)tracking.result=dir;if(!dir){$('msg').textContent='左右が接近したので判定を保留しました';return}
+recordHit(first,total,dir,reason);let label=dir===1?'右':'左'
+if(testing){results.push(dir);lastResult=label+'を検出';report();return}
+swing(dir,dir===1?q.r:q.l,q.t)
+$('msg').textContent=label+(q.paddle?'（パドル '+q.memory.age+'ms前）':corrected?'（振り抜き補正）':'（動き）')+'　左 '+q.L+' ／ 右 '+q.R+' （動きの合計）'
+}
+function path(p,color,w=0){g.beginPath();for(let [x,y] of p)g.lineTo(x,y);g.lineWidth=w||1;g.fillStyle=g.strokeStyle=color;w?g.stroke():g.fill()}
+function oval(x,y,r,h,col,w=0){g.beginPath();g.ellipse(x,y,r,h,0,0,7);g.fillStyle=g.strokeStyle=col;g.lineWidth=w||1;w?g.stroke():g.fill()}
+function txt(t,x,y,z,color='white'){g.fillStyle=color;g.textAlign='center';g.font='bold '+z+'px system-ui';g.fillText(t,x,y)}
+let bg=document.createElement('canvas');bg.width=1000;bg.height=510
+function court(){let sky=g.createLinearGradient(0,0,0,150);sky.addColorStop(0,'#343863');sky.addColorStop(.62,'#ec8b79');sky.addColorStop(1,'#ffd698');g.fillStyle=sky;g.fillRect(0,0,1000,510);oval(802,88,42,42,'#ffebad')
+for(let j=0;j<2;j++){let p=[[0,160]];for(let x=0;x<=1000;x+=10)p.push([x,102+j*24+15*Math.sin(x/49+j)+6*Math.cos(x/19)]);path([...p,[1000,160]],j?'#194453':'#805775')}
+g.fillStyle='#11615e';g.fillRect(0,144,1000,366);path([[330,144],[670,144],[996,510],[4,510]],'#245f98');path([[270,212],[730,212],[838,334],[162,334]],'#258c9a')
+for(let p of [[[4,510],[330,144],[670,144],[996,510]],[[500,144],[500,212]],[[500,334],[500,510]],[[270,212],[730,212]],[[162,334],[838,334]]])path(p,'#d9f7ee',3)
+bg.getContext('2d').drawImage(c,0,0)}
+court()
+function player(x){oval(x,149,36,6,'#13254488');for(let s of [-1,1]){path([[x+s*7,119],[x+s*17,131],[x+s*23,146]],'#15213b',10);path([[x+s*16,146],[x+s*30,146]],'white',6);path([[x+s*10,93],[x+s*21,106],[x+s*29,95]],'#fca879',7)}
+path([[x-16,88],[x+16,88],[x+12,119],[x-12,119]],'#ff663e');oval(x,77,11,13,'#ffbb85');oval(x,70,13,7,'#18283e');path([[x-14,74],[x+15,74]],'white',4);oval(x+33,84,10,15,'#102137');oval(x+33,84,10,15,'#c7ff63',2)}
+function ball([x,y,z]){let r=7+(y-145)/18;oval(x,y,r*1.25,r*.4,'#08162466');oval(x,y-z,r+2,r+2,'#50671b');oval(x,y-z,r,r,'#ebff44');for(let i=0;i<5;i++)oval(x+r*.55*Math.cos(i*1.257),y-z+r*.55*Math.sin(i*1.257),r*.1,r*.1,'#91ae17')}
+function loop(now){detect(now);let t=Math.max(0,(now-begin)/(d||1)),pos=null,title='5点先取　／　CPU 対戦'
+if(state==='ready'){title='準備　'+Math.ceil((1-t)*2);if(t>=1)feed()}
+else if(state==='in'){pos=incoming(t);title=(side<0?'← 左':'右 →')+(t>=lower()?'　今！':high?'　高い球':'');if(t>=.72&&!bounced){pop(410);bounced=true}if(t>upper()&&!testing){if(gameTrace)gameTrace.result=0;point(false,early?'振るのが早いです' :'振りを検出できず')}}
+else if(state==='out'){title=shot;let u=Math.min(1,t);bot=from+Math.sign(target-from)*Math.min(Math.abs(target-from),reach*u*1.9);pos=[contact[0]*(1-u)+target*u,contact[1]*(1-u)+148*u,contact[2]*(1-u)+72*u+230*u*(1-u)];if(t>=1){if(Math.abs(bot-target)>46||shot==='スマッシュ'||(count>=4&&Math.random()<.32)||count>=7)point(true,'決まった！');else feed()}}
+else if(state==='point') {title=notice+(notice==='決まった！'?'　あなた +1':'　CPU +1');if(t>=1)serve()}
+else if(state==='end')title=me===5?'勝利！　'+me+' − '+cpu:'試合終了　'+me+' − '+cpu
+else if(state==='pause')title='一時停止中'
+g.drawImage(bg,0,0);player(bot);g.fillStyle='#08263888';g.fillRect(198,208,604,61);for(let x=198;x<803;x+=12)path([[x,208],[x,269]],'#16394c',1);for(let y=218;y<270;y+=10)path([[198,y],[802,y]],'#16394c',1);path([[198,270],[198,208],[802,208],[802,270]],'white',5)
+for(let s of [-1,1]){let x=500+s*254,y=state==='in'&&high?291:392,active=state==='in'&&side===s,col=active&&t>=lower()?'#daff55':'#fff';oval(x,y,61,61,active?'#081727a0':'#061e3433');oval(x,y,61,61,active?col:'#ffffff66',active?6:2);txt(s<0?'左':'右',x,y+11,32,col)}
+if(pos)ball(pos);if(calib){title='感度の自動補正';g.fillStyle='#071929de';g.fillRect(0,160,1000,165);txt(calib.cue,500,254,48,'#deff62');g.fillStyle='#deff62';g.fillRect(0,319,1000*Math.min(1,(now-calib.at)/13800),6)}g.fillStyle='#071929db';g.fillRect(268,6,464,51);txt(title,500,42,28,'#e4ff85');inset();requestAnimationFrame(loop)}
+requestAnimationFrame(loop)
+</script></html>
